@@ -1,0 +1,37 @@
+[project]
+name = "api"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Ibrar Munir", email = "ibrarmunir009@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "boto3>=1.44.22",
+    "fastapi>=0.135.3",
+    "google-genai>=1.73.1",
+    "groq>=1.1.2",
+    "openai>=2.31.0",
+    "pydantic>=2.13.0",
+    "pydantic-settings>=2.13.1",
+    "qdrant-client>=1.20.0",
+    "uvicorn>=0.44.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.6,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+shared = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/api"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "src/",
+    "tests/",
+    "README.md",
+]
