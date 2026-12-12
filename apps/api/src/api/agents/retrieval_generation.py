@@ -1,5 +1,5 @@
-from qdrant_client import QdrantClient
 from api.core.config import config
+from langsmith import traceable, get_current_run_tree
 import json
 import boto3
 
@@ -8,6 +8,12 @@ bedrock_runtime = boto3.client(
     region_name=config.AWS_REGION,
 )
 
+@traceable(
+    # Give span a name so we don't rely on the function name
+    name="embed_query",
+    run_type="embedding",
+    metadata={"ls_provider": "amazon_bedrock", "ls_model_name": "amazon.titan-embed-text-v1"}
+)
 def get_embedding(text, model="amazon.titan-embed-text-v1"):
     body = json.dumps({
     "inputText": text
@@ -21,9 +27,19 @@ def get_embedding(text, model="amazon.titan-embed-text-v1"):
     )
     response_body = json.loads(response["body"].read())
     embedding = response_body["embedding"]
+    current_run = get_current_run_tree()
+    if current_run is not None:
+        input_tokens = response_body["inputTextTokenCount"]
+        current_run.metadata["usage_metadata"] = {
+            "input_tokens": input_tokens,
+        }
+
     return embedding
 
-
+@traceable(
+    name="retrieve_data",
+    run_type="retriever"
+)
 def retrieve_data(query, qdrant_client, k=5):
     embedding = get_embedding(query)
     results = qdrant_client.query_points(
@@ -51,6 +67,10 @@ def retrieve_data(query, qdrant_client, k=5):
         "retrieved_context_ratings": retrieved_context_ratings
     }
 
+@traceable(
+    name="format_retrieved_context",
+    run_type="prompt"
+)
 def process_context(context):
     formatted_context = ""
 
@@ -59,6 +79,10 @@ def process_context(context):
     return formatted_context
 
 
+@traceable(
+    name="build_prompt",
+    run_type="prompt"
+)
 def build_prompt(preprocessed_context, question):
 
     prompt = f"""
@@ -79,10 +103,15 @@ Question:
 
     return prompt
 
-
+@traceable(
+    name="generate_answer",
+    run_type="llm",
+    metadata={"ls_provider": "amazon_bedrock", "ls_model_name": "us.anthropic.claude-sonnet-4-6"}
+)
 def generate_function(prompt):
+    model = "us.anthropic.claude-sonnet-4-6"
     response = bedrock_runtime.converse(
-        modelId="us.anthropic.claude-sonnet-4-6",
+        modelId=model,
         messages=[
             {
                 "role": "user",
@@ -95,17 +124,37 @@ def generate_function(prompt):
         ]
     )
     content_blocks = response["output"]["message"]["content"]
+
+    current_run = get_current_run_tree()
+    if current_run is not None:
+        usage = response["usage"] 
+        current_run.metadata["usage_metadata"] = {
+            "input_tokens": usage["inputTokens"],
+            "output_tokens": usage["outputTokens"],
+            "total_tokens": usage["totalTokens"]
+        }
+
     return "".join(
         block["text"] for block in content_blocks if "text" in block
     )
 
+@traceable(
+    name="rag_pipeline"
+)
+def rag_pipeline(question, qdrant_client, top_k=5):
 
-def rag_pipeline(query, top_k=5):
 
-    qdrant_client = QdrantClient(url="http://qdrant:6333")
-
-    retrieved_context = retrieve_data(query, qdrant_client, top_k)
+    retrieved_context = retrieve_data(question, qdrant_client, top_k)
     preprocessed_context = process_context(retrieved_context)
-    prompt = build_prompt(preprocessed_context, query)
+    prompt = build_prompt(preprocessed_context, question)
     answer = generate_function(prompt)
-    return answer
+
+    final_result = {
+        "answer": answer,
+        "question": question,
+        "retrieved_context_ids": retrieved_context["retrieved_context_ids"],
+        "retrieved_context": retrieved_context["retrieved_context"],
+        "similarity_scores": retrieved_context["similarity_scores"]
+    }
+
+    return final_result

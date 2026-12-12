@@ -1,7 +1,7 @@
 from fastapi import Request, APIRouter
 from api.api.models import RAGRequest, RAGResponse
 from api.agents.retrieval_generation import rag_pipeline
-
+from qdrant_client import QdrantClient
 
 import logging
 
@@ -11,8 +11,7 @@ logging.basicConfig(
 )
 
 logger = logging.getLogger(__name__)
-
-    
+qdrant_client = QdrantClient(url="http://qdrant:6333")
 rag_router = APIRouter()
 
 
@@ -22,9 +21,9 @@ def rag(
     payload: RAGRequest
 ) -> RAGResponse:
 
-    answer = rag_pipeline(payload.query)
+    response = rag_pipeline(payload.query, qdrant_client)
 
-    return RAGResponse(request_id=request.state.request_id, answer=answer)
+    return RAGResponse(request_id=request.state.request_id, answer=response["answer"])
 
 
 api_router = APIRouter()

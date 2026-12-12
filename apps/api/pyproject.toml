@@ -12,6 +12,7 @@ dependencies = [
     "fastapi>=0.135.3",
     "google-genai>=1.73.1",
     "groq>=1.1.2",
+    "langsmith>=0.16.12",
     "openai>=2.31.0",
     "pydantic>=2.13.0",
     "pydantic-settings>=2.13.1",
